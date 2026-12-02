@@ -877,6 +877,132 @@ html.trae-dark .chat-message-info__flag{ color:var(--primary-medium); }
 /* danger-medium 系文字（保色相提明度）：「有更新」提示、搜索页警示 */
 html.trae-dark #list-area .unseen,
 html.trae-dark .search-container .warning{ color:#f08a70; }
+
+/* ===== 2026-12 官网换新：自定义首页 trae-ui 变量系统 + 硬编码页头 =====
+   新首页(.trae-community-home/.trae-learning-page/.trae-events-page)自带一套
+   --trae-ui-* 硬编码浅色变量（#fff/#18221d…），且声明在元素本身，压过 body 级
+   继承 → 必须用更高选择器就地重定义；页头则被主题硬编码 rgb(255,255,255)。 */
+html.trae-dark .trae-community-home,
+html.trae-dark .trae-learning-page,
+html.trae-dark .trae-events-page {
+  --trae-ui-surface:#1f2023;
+  --trae-ui-surface-soft:#26272b;
+  --trae-ui-ink:#e8e8e6;
+  --trae-ui-muted:#9b9ca3;
+  --trae-ui-line:#3a3b41;
+  --trae-ui-hover:#2c2d32;
+  --trae-ui-accent:#2ea86e;
+  --trae-ui-accent-soft:#1a3a2a;
+  --trae-ui-shadow:rgb(0 0 0 / 45%);
+  --trae-portal-ink:#e8e8e6;
+  --trae-portal-muted:#9b9ca3;
+  --trae-portal-surface:#1f2023;
+  --trae-portal-line:#3a3b41;
+  --trae-portal-accent:#2ea86e;
+  --trae-portal-accent-low:#1a3a2a;
+  --surface-muted:#26272b;
+  --green-art-background:#1a3a2a;
+  color-scheme:dark;
+}
+html.trae-dark body.trae-navigation-active,
+html.trae-dark body.trae-home-page,
+html.trae-dark body.trae-section-page { --trae-ui-page-canvas:#18191c; }
+/* main 自身白底（整页白带根因；主题对 main 的背景规则权重高，必须强制） */
+html.trae-dark main.trae-community-home,
+html.trae-dark main.trae-learning-page,
+html.trae-dark main.trae-events-page,
+html.trae-dark .trae-section-page main { background:#18191c !important; }
+html.trae-dark body.trae-navigation-active .d-header {
+  background:#121316;
+  color:#e8e8e6;
+  --header_primary:#e8e8e6;
+  --header_background:#121316;
+}
+html.trae-dark .trae-nav-search,
+html.trae-dark .trae-nav-search input { background:#1f2023; }
+html.trae-dark .trae-nav-search input { color:var(--primary); }
+/* 首页残留硬编码浅色/深色文字（不走变量的定点规则） */
+html.trae-dark blockquote.v2-story-quote { background:#26272b; }
+html.trae-dark blockquote.v2-story-quote p,
+html.trae-dark blockquote.v2-story-quote strong { color:#e8e8e6; }
+html.trae-dark .trae-featured-card .topic-title,
+html.trae-dark .trae-featured-card .trae-featured-description { color:#e8e8e6; }
+html.trae-dark .trae-community-activity-card__status { color:#34c77b; }
+html.trae-dark .trae-home-ranking small,
+html.trae-dark .v2-rank-panel small { color:#9b9ca3; }
+
+/* —— 三期：v2 组件第二套 token（--text/--pin-foreground 等硬编码深色）+ 残留硬底 ——
+   主题对这些元素用了高权重/就近 token 定义，普通覆盖会输 → 统一 !important 强制。 */
+html.trae-dark .trae-community-home,
+html.trae-dark .trae-learning-page,
+html.trae-dark .trae-events-page {
+  --text:#e8e8e6 !important;
+  --pin-foreground:#e8e8e6 !important;
+  --trae-home-ink:#e8e8e6 !important;
+  color:#e8e8e6 !important;
+}
+html.trae-dark .featured-topics__topic-container { --pin-foreground:#e8e8e6 !important; }
+/* 整卡白底（主题对 .v2-scoreboard/.v2-discussion/.trae-course-card 直接 rgb(255,255,255)，
+   且 .trae-course-card 有后置硬编码规则盖掉 var → 一并强制） */
+html.trae-dark .trae-course-card,
+html.trae-dark .v2-discussion,
+html.trae-dark .v2-scoreboard,
+html.trae-dark .trae-home-ranking,
+html.trae-dark .trae-home-topic-panel { background:#1f2023 !important; }
+/* 次级灰底块 */
+html.trae-dark .v2-feature-area,
+html.trae-dark .v2-rank-panel { background:#26272b !important; }
+/* 讨论区/课程卡/置顶卡标题正文（var(--text)=#0a0a0a、硬编码 #151515） */
+html.trae-dark .discussion-entry strong,
+html.trae-dark .discussion-entry h3,
+html.trae-dark .v2-discussion strong,
+html.trae-dark .v2-discussion h3,
+html.trae-dark .trae-course-card h3,
+html.trae-dark .trae-course-card strong,
+html.trae-dark .trae-course-card p,
+html.trae-dark .topic-title,
+html.trae-dark .trae-featured-description,
+html.trae-dark .v2-welcome-guide { color:#e8e8e6 !important; }
+/* 残留浅底（photo-crop 在浅紫图框内、CTA/胶囊按钮被主题高权重规则兜住） */
+html.trae-dark .photo-crop,
+html.trae-dark .v2-story-photo .photo-crop,
+html.trae-dark .trae-course-card__start,
+html.trae-dark .ranking-more,
+html.trae-dark .trae-event-card__cta,
+html.trae-dark .trae-event-card .trae-event-card__cta,
+html.trae-dark .trae-community-activity-card__actions a,
+html.trae-dark .featured-topics__topic-container,
+html.trae-dark .trae-featured-marker,
+html.trae-dark .trae-course-card__difficulty { background:#2c2d32 !important; }
+html.trae-dark .v2-story-photo { background:#2c2836 !important; }
+/* 页脚贴纸（黑字/浅紫底硬编码） */
+html.trae-dark .footer-sticker { background:#2d2740 !important; color:#e8e8e6 !important; }
+html.trae-dark .footer-sticker.explore { color:#e8e8e6 !important; }
+/* 残留深字 */
+html.trae-dark .v2-heading .quiet,
+html.trae-dark .trae-course-card__series,
+html.trae-dark .trae-home-ranking__head h3,
+html.trae-dark .trae-home-rank-row,
+html.trae-dark .trae-home-rank-row__copy,
+html.trae-dark .trae-home-rank-row__copy strong,
+html.trae-dark .trae-home-ranking,
+html.trae-dark .v2-rank-row,
+html.trae-dark .trae-course-card__difficulty,
+html.trae-dark .trae-course-card__category,
+html.trae-dark blockquote.v2-story-quote strong,
+html.trae-dark blockquote.v2-story-quote p { color:#e8e8e6 !important; }
+html.trae-dark .trae-course-card__series { color:#9b9ca3 !important; }
+html.trae-dark .v2-heading .quiet { color:#9b9ca3 !important; }
+html.trae-dark .trae-community-activity-card__kind,
+html.trae-dark .trae-course-card__category { background:#2d2740 !important; color:#b9a6f2 !important; }
+/* 图框内说明文字 */
+html.trae-dark .v2-story-photo span,
+html.trae-dark .photo-crop span { color:#e8e8e6 !important; }
+html.trae-dark .v2-discussion-art { background:#2a2438 !important; }
+/* 页头：导航/按钮/脚本自身按钮（主题在头部就近重定义 --header_primary:#202124 且权重高） */
+html.trae-dark header.d-header a:not([aria-current="page"]),
+html.trae-dark header.d-header button,
+html.trae-dark .trae-ext-btn { color:#e8e8e6 !important; }
 `;
 
   /* ---------------- 情绪标记 + 今日情绪面板（实验） ----------------
