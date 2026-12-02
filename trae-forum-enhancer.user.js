@@ -1,14 +1,13 @@
 // ==UserScript==
 // @name         TRAE 论坛增强助手
 // @namespace    https://github.com/Wayhhow
-// @version      0.6.10-exp
+// @version      0.7.5-exp
 // @description  一键暗黑模式 + 图片亮度自动调节 + 列表页数据增强 + 帖子温度计 + 随机漫游 + 一键回到顶部 + 【实验】情绪标记（😄😠😢😅🆘）与今日情绪面板 | © 2026 Wayhhow · MIT License
 // @author       Wayhhow
 // @homepage     https://github.com/Wayhhow
 // @source       https://github.com/Wayhhow
 // @match        https://forum.trae.cn/*
 // @run-at       document-start
-// @noframes
 // @grant        none
 // @license      MIT
 // ==/UserScript==
@@ -26,6 +25,9 @@
   const ROW_MARK = 'trae-ext-done';
   const HOT_TEMPERATURE = 70;
   const LIST_URL_PATTERN = /\/(latest|new|unread|top|c\/|tag\/|tags\/|filter|search|bookmarks|u\/)/;
+  // 帧内运行标记：分区页(/custom)的内容嵌在 iframe 里，脚本需进帧增强列表
+  // （热度排序/温度计/点赞/情绪标记），但页面级挂件（顶栏按钮/回顶/情绪面板）只归顶层。
+  const IN_FRAME = (() => { try { return window.self !== window.top; } catch (err) { return true; } })();
 
   const TEMP_CAPS = { likes: 30, replies: 20, views: 1000 };
   const TEMP_WEIGHTS = { likes: 0.4, replies: 0.35, views: 0.25 };
@@ -278,6 +280,7 @@
     document.querySelectorAll('.topic-list-item[data-topic-id]').forEach(enhanceRow);
     Emotion.enhanceRows();
     Emotion.ensurePanel();
+    syncIframeDark(); // SPA 插入 iframe 时即时同步（复用同一 MutationObserver，不等 1.5s 定时器）
     rememberRowOrder();
     injectHeatSortHeader();
     injectHeatSortToolbar();
@@ -453,14 +456,37 @@
     return btn;
   }
 
+  // 新版官网登录态才渲染"新建话题"按钮，且类名可能随主题变化；
+  // 按 旧主题类 → Discourse 标准类 → 列表控制区文本 兜底查找（决策 A′：挂其左侧）。
+  function findCreateTopicAnchor() {
+    const selectors = [
+      '.topic-create-button__combo', // 旧主题
+      '.topic-create-button',
+      '#create-topic',
+      'a[href="/new-topic"]',
+    ];
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el) return el;
+    }
+    const row = document.querySelector('.list-controls, .navigation-controls');
+    if (row) {
+      const btn = Array.from(row.querySelectorAll('a, button')).find((e) =>
+        /^(新建话题|新话题|发帖|创建话题)$/.test(e.textContent.trim())
+      );
+      if (btn) return btn;
+    }
+    return null;
+  }
+
   function injectHeatSortToolbar() {
     if (!matchesList(location.href)) return;
-    const createCombo = document.querySelector('.topic-create-button__combo');
-    if (!createCombo) return;
-    if (createCombo.previousElementSibling?.classList?.contains('trae-ext-heat-btn')) return;
+    if (document.querySelector('.trae-ext-heat-btn')) return; // 已注入，防重复
+    const anchor = findCreateTopicAnchor();
+    if (!anchor || !anchor.parentElement) return; // 无挂载点：只保留表头列入口
 
     const btn = buildHeatToolbarButton();
-    createCombo.parentElement.insertBefore(btn, createCombo);
+    anchor.parentElement.insertBefore(btn, anchor);
   }
 
   function updateHeatSortUI() {
@@ -554,6 +580,7 @@
   }
 
   function injectHeaderButtons() {
+    if (IN_FRAME) return; // 帧内顶栏被站点 CSS 隐藏，挂件只归顶层
     const icons = document.querySelector('.d-header-icons');
     if (!icons || icons.querySelector('.trae-ext-btn')) return;
 
@@ -594,7 +621,59 @@
       /* 隐私模式下忽略存储失败 */
     }
     updateToggleButton();
+    syncIframeDark();
   }
+
+  /* 暗黑同步进同源 iframe：分区页(/custom)内容嵌在 iframe 里。
+     脚本自身也会进帧运行（无 @noframes，IN_FRAME 守卫页面级挂件），
+     此处只做未就绪期的先行同步，幂等不重复。 */
+  const frameSynced = new WeakSet();
+  function syncIframeDark() {
+    const src = document.getElementById('trae-ext-style');
+    document.querySelectorAll('iframe').forEach((fr) => {
+      try {
+        const doc = fr.contentDocument;
+        if (!doc || !doc.documentElement) return;
+        doc.documentElement.classList.toggle('trae-dark', isDark());
+        if (src && !doc.getElementById('trae-ext-style')) {
+          const st = doc.createElement('style');
+          st.id = 'trae-ext-style';
+          st.textContent = src.textContent;
+          (doc.head || doc.documentElement).appendChild(st);
+        }
+        if (!frameSynced.has(fr)) {
+          frameSynced.add(fr);
+          fr.addEventListener('load', () => syncIframeDark());
+        }
+      } catch (err) {
+        /* 跨域帧忽略 */
+      }
+    });
+  }
+
+  /* 持久化暗黑自愈：新版官网 Ember 启动时整体重写 <html> class，
+     会抹掉 document-start 阶段挂上的 trae-dark（整页加载后暗黑"自动失效"的根因）。
+     属性级观察，被抹即补挂；关闭态（'0'）不干预。 */
+  let darkAttrObserver = null;
+  function enforcePersistedDark() {
+    try {
+      if (localStorage.getItem(DARK_KEY) === '1' && !isDark()) {
+        document.documentElement.classList.add('trae-dark');
+        updateToggleButton();
+        syncIframeDark();
+      }
+    } catch (err) { /* ignore */ }
+  }
+  function watchDarkWipe() {
+    if (darkAttrObserver || !document.documentElement) return;
+    try {
+      darkAttrObserver = new MutationObserver(enforcePersistedDark);
+      darkAttrObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    } catch (err) {
+      darkAttrObserver = null; /* documentElement 未就绪：由 init() 重试 */
+    }
+  }
+  watchDarkWipe();
 
   function updateToggleButton() {
     const button = document.querySelector('.trae-ext-dark-toggle');
@@ -610,6 +689,7 @@
   const BACKTOP_SHOW_AT = 400;
 
   function injectBackToTop() {
+    if (IN_FRAME) return; // 回顶按钮只归顶层页面，避免帧内重复
     if (document.querySelector('.trae-ext-backtop')) return;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -619,13 +699,41 @@
     btn.innerHTML = UP_ARROW_SVG;
     btn.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      // 分区页(/custom)的内容在 iframe 里滚动，点击时一并回顶
+      document.querySelectorAll('iframe').forEach((f) => {
+        try { if (f.contentWindow) f.contentWindow.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { /* 跨域帧忽略 */ }
+      });
     });
     document.body.appendChild(btn);
 
+    /* 分区页的真实滚动发生在 iframe 内、顶层 window 不滚 → 仅听顶层 scroll
+       永远不满足显隐条件（按钮"消失"的根因）。把同源帧的滚动一并纳入判定；
+       帧 scroll 事件不冒泡到顶层，需逐帧挂监听，帧跳转后由定时器补挂。 */
+    const frameListened = new WeakSet();
     const onScroll = () => {
-      btn.classList.toggle('is-visible', window.scrollY > BACKTOP_SHOW_AT);
+      let max = window.scrollY;
+      document.querySelectorAll('iframe').forEach((f) => {
+        try {
+          const win = f.contentWindow;
+          if (win) max = Math.max(max, win.scrollY || 0);
+        } catch (err) { /* 跨域帧忽略 */ }
+      });
+      btn.classList.toggle('is-visible', max > BACKTOP_SHOW_AT);
+    };
+    const watchFrameScroll = () => {
+      document.querySelectorAll('iframe').forEach((f) => {
+        try {
+          const win = f.contentWindow;
+          if (win && !frameListened.has(win)) {
+            frameListened.add(win);
+            win.addEventListener('scroll', onScroll, { passive: true });
+          }
+        } catch (err) { /* 跨域帧忽略 */ }
+      });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
+    watchFrameScroll();
+    setInterval(watchFrameScroll, 4000);
     onScroll();
   }
 
@@ -672,7 +780,20 @@
       '#trae-ext-emotion-panel .eep-scope{font-size:11.5px;color:var(--primary-medium,#666);margin-bottom:6px;}' +
       '@media (max-width:700px){#trae-ext-emotion-panel{left:8px;bottom:16px;max-width:92vw;}#trae-ext-emotion-panel .eep-body{max-height:40vh;}}' +
       DARK_OVERRIDES;
-    (document.head || document.documentElement).appendChild(style);
+    // document-start 极早时机下 head 与 documentElement 可能均未创建；
+    // 此处抛错会中断整个 IIFE（init 不注册），必须容错并就绪后自动挂载。
+    const attach = () => {
+      const parent = document.head || document.documentElement;
+      if (!parent) return false;
+      parent.appendChild(style);
+      return true;
+    };
+    if (!attach()) {
+      const obs = new MutationObserver(() => {
+        if (attach()) obs.disconnect();
+      });
+      obs.observe(document, { childList: true });
+    }
   }
 
   const DARK_OVERRIDES = `
@@ -841,6 +962,218 @@ html.trae-dark .chat-message-info__flag{ color:var(--primary-medium); }
 /* danger-medium 系文字（保色相提明度）：「有更新」提示、搜索页警示 */
 html.trae-dark #list-area .unseen,
 html.trae-dark .search-container .warning{ color:#f08a70; }
+
+/* ===== 2026-12 官网换新：自定义首页 trae-ui 变量系统 + 硬编码页头 =====
+   新首页(.trae-community-home/.trae-learning-page/.trae-events-page)自带一套
+   --trae-ui-* 硬编码浅色变量（#fff/#18221d…），且声明在元素本身，压过 body 级
+   继承 → 必须用更高选择器就地重定义；页头则被主题硬编码 rgb(255,255,255)。 */
+html.trae-dark .trae-community-home,
+html.trae-dark .trae-learning-page,
+html.trae-dark .trae-events-page {
+  --trae-ui-surface:#1f2023;
+  --trae-ui-surface-soft:#26272b;
+  --trae-ui-ink:#e8e8e6;
+  --trae-ui-muted:#9b9ca3;
+  --trae-ui-line:#3a3b41;
+  --trae-ui-hover:#2c2d32;
+  --trae-ui-accent:#2ea86e;
+  --trae-ui-accent-soft:#1a3a2a;
+  --trae-ui-shadow:rgb(0 0 0 / 45%);
+  --trae-portal-ink:#e8e8e6;
+  --trae-portal-muted:#9b9ca3;
+  --trae-portal-surface:#1f2023;
+  --trae-portal-line:#3a3b41;
+  --trae-portal-accent:#2ea86e;
+  --trae-portal-accent-low:#1a3a2a;
+  --surface-muted:#26272b;
+  --green-art-background:#1a3a2a;
+  color-scheme:dark;
+}
+html.trae-dark body.trae-navigation-active,
+html.trae-dark body.trae-home-page,
+html.trae-dark body.trae-section-page { --trae-ui-page-canvas:#18191c; }
+/* main 自身白底（整页白带根因；主题对 main 的背景规则权重高，必须强制） */
+html.trae-dark main.trae-community-home,
+html.trae-dark main.trae-learning-page,
+html.trae-dark main.trae-events-page,
+html.trae-dark .trae-section-page main { background:#18191c !important; }
+html.trae-dark body.trae-navigation-active .d-header {
+  background:#121316;
+  color:#e8e8e6;
+  --header_primary:#e8e8e6;
+  --header_background:#121316;
+}
+html.trae-dark .trae-nav-search,
+html.trae-dark .trae-nav-search input { background:#1f2023; }
+html.trae-dark .trae-nav-search input { color:var(--primary); }
+/* 首页残留硬编码浅色/深色文字（不走变量的定点规则） */
+html.trae-dark blockquote.v2-story-quote { background:#26272b; }
+html.trae-dark blockquote.v2-story-quote p,
+html.trae-dark blockquote.v2-story-quote strong { color:#e8e8e6; }
+html.trae-dark .trae-featured-card .topic-title,
+html.trae-dark .trae-featured-card .trae-featured-description { color:#e8e8e6; }
+html.trae-dark .trae-community-activity-card__status { color:#34c77b; }
+html.trae-dark .trae-home-ranking small,
+html.trae-dark .v2-rank-panel small { color:#9b9ca3; }
+
+/* —— 三期：v2 组件第二套 token（--text/--pin-foreground 等硬编码深色）+ 残留硬底 ——
+   主题对这些元素用了高权重/就近 token 定义，普通覆盖会输 → 统一 !important 强制。 */
+html.trae-dark .trae-community-home,
+html.trae-dark .trae-learning-page,
+html.trae-dark .trae-events-page {
+  --text:#e8e8e6 !important;
+  --pin-foreground:#e8e8e6 !important;
+  --trae-home-ink:#e8e8e6 !important;
+  color:#e8e8e6 !important;
+}
+html.trae-dark .featured-topics__topic-container { --pin-foreground:#e8e8e6 !important; }
+/* 整卡白底（主题对 .v2-scoreboard/.v2-discussion/.trae-course-card 直接 rgb(255,255,255)，
+   且 .trae-course-card 有后置硬编码规则盖掉 var → 一并强制） */
+html.trae-dark .trae-course-card,
+html.trae-dark .v2-discussion,
+html.trae-dark .v2-scoreboard,
+html.trae-dark .trae-home-ranking,
+html.trae-dark .trae-home-topic-panel { background:#1f2023 !important; }
+/* 次级灰底块 */
+html.trae-dark .v2-feature-area,
+html.trae-dark .v2-rank-panel { background:#26272b !important; }
+/* 讨论区/课程卡/置顶卡标题正文（var(--text)=#0a0a0a、硬编码 #151515） */
+html.trae-dark .discussion-entry strong,
+html.trae-dark .discussion-entry h3,
+html.trae-dark .v2-discussion strong,
+html.trae-dark .v2-discussion h3,
+html.trae-dark .trae-course-card h3,
+html.trae-dark .trae-course-card strong,
+html.trae-dark .trae-course-card p,
+html.trae-dark .topic-title,
+html.trae-dark .trae-featured-description,
+html.trae-dark .v2-welcome-guide { color:#e8e8e6 !important; }
+/* 残留浅底（photo-crop 在浅紫图框内、CTA/胶囊按钮被主题高权重规则兜住） */
+html.trae-dark .photo-crop,
+html.trae-dark .v2-story-photo .photo-crop,
+html.trae-dark .trae-course-card__start,
+html.trae-dark .ranking-more,
+html.trae-dark .trae-event-card__cta,
+html.trae-dark .trae-event-card .trae-event-card__cta,
+html.trae-dark .trae-community-activity-card__actions a,
+html.trae-dark .featured-topics__topic-container,
+html.trae-dark .trae-featured-marker,
+html.trae-dark .trae-course-card__difficulty { background:#2c2d32 !important; }
+html.trae-dark .v2-story-photo { background:#2c2836 !important; }
+/* 残留深字 */
+html.trae-dark .v2-heading .quiet,
+html.trae-dark .trae-course-card__series,
+html.trae-dark .trae-home-ranking__head h3,
+html.trae-dark .trae-home-rank-row,
+html.trae-dark .trae-home-rank-row__copy,
+html.trae-dark .trae-home-rank-row__copy strong,
+html.trae-dark .trae-home-ranking,
+html.trae-dark .v2-rank-row,
+html.trae-dark .trae-course-card__difficulty,
+html.trae-dark .trae-course-card__category,
+html.trae-dark blockquote.v2-story-quote strong,
+html.trae-dark blockquote.v2-story-quote p { color:#e8e8e6 !important; }
+html.trae-dark .trae-course-card__series { color:#9b9ca3 !important; }
+html.trae-dark .v2-heading .quiet { color:#9b9ca3 !important; }
+html.trae-dark .trae-community-activity-card__kind,
+html.trae-dark .trae-course-card__category { background:#2d2740 !important; color:#b9a6f2 !important; }
+/* 图框内说明文字 */
+html.trae-dark .v2-story-photo span,
+html.trae-dark .photo-crop span { color:#e8e8e6 !important; }
+html.trae-dark .v2-discussion-art { background:#2a2438 !important; }
+/* 页头：导航/按钮/脚本自身按钮（主题在头部就近重定义 --header_primary:#202124 且权重高） */
+html.trae-dark header.d-header a:not([aria-current="page"]),
+html.trae-dark header.d-header button,
+html.trae-dark .trae-ext-btn { color:#e8e8e6 !important; }
+
+/* —— 四期：灰字可辨识 + 细白线压暗（实测残留逐条） —— */
+/* 灰/黑字在暗底难辨：欢迎语、卡片 CTA 文字、课程元信息 */
+html.trae-dark .v2-welcome-heading p,
+html.trae-dark .v2-welcome p { color:#9b9ca3 !important; }
+html.trae-dark .trae-community-activity-card__actions a,
+html.trae-dark .trae-course-card__start,
+html.trae-dark .ranking-more { color:#e8e8e6 !important; }
+html.trae-dark .trae-course-card__duration,
+html.trae-dark .trae-course-card__views,
+html.trae-dark .trae-course-card__series { color:#9b9ca3 !important; }
+/* 点数排行榜浅绿标题块：浅字压浅底不可读 → 底压暗保浅字 */
+html.trae-dark .trae-home-ranking__head,
+html.trae-dark .v2-rank-heading { background:#1a3a2a !important; }
+/* 页头底部 1px 白阴影线 */
+html.trae-dark header.d-header,
+html.trae-dark .d-header { box-shadow:0 1px 0 0 #2c2d32 !important; }
+/* 搜索框白边（含 input 2px 白边） */
+html.trae-dark .trae-nav-search { border-color:#3a3b41 !important; }
+html.trae-dark .trae-nav-search input { border-color:#3a3b41 !important; }
+/* 标签胶囊浅色描边（kind/status/category/difficulty） */
+html.trae-dark .trae-community-activity-card__kind,
+html.trae-dark .trae-community-activity-card__status,
+html.trae-dark .trae-course-card__category,
+html.trae-dark .trae-course-card__difficulty { border-color:#3a3b41 !important; }
+/* 普通按钮白描边（上一页/下一页等 btn-default） */
+html.trae-dark .btn-default,
+html.trae-dark .btn.btn-default { border-color:#4a4b52 !important; }
+/* 帖子页时间轴浅绿线 */
+html.trae-dark .timeline-scrollarea { border-color:#2c3d32 !important; }
+/* 侧栏切换按钮白边 */
+html.trae-dark .btn-sidebar-toggle { border-color:#3a3b41 !important; }
+
+/* —— 五期：分区页头/活动页对比度修复（实测残留逐条） —— */
+/* 分类/分区页头 H1+描述（.trae-tips-intro；帧内 /c/… 页同样命中） */
+html.trae-dark .trae-tips-intro h1 { color:#e8e8e6 !important; }
+html.trae-dark .trae-tips-intro p { color:#9b9ca3 !important; }
+/* 活动页硬编码白底区块（近期日程/往期活动/活动卡） */
+html.trae-dark .trae-events-schedule,
+html.trae-dark .trae-events-archives,
+html.trae-dark .trae-event-card { background:#1f2023 !important; }
+html.trae-dark .trae-events-archive { background:#26272b !important; }
+html.trae-dark .trae-events-schedule,
+html.trae-dark .trae-events-archives { color:#e8e8e6 !important; }
+/* 活动卡文字（黑字压暗底） */
+html.trae-dark .trae-event-card h3,
+html.trae-dark .trae-event-card__title { color:#e8e8e6 !important; }
+html.trae-dark .trae-event-card__description { color:#9b9ca3 !important; }
+/* CTA：黑字压暗底 → 浅字（hero 白底大按钮一并压暗） */
+html.trae-dark .trae-event-card__cta,
+html.trae-dark .trae-events-hero__action { color:#e8e8e6 !important; }
+html.trae-dark .trae-events-hero__action { background:#1f2023 !important; }
+/* 活动卡标签胶囊（浅紫/浅绿底深字） */
+html.trae-dark .trae-event-card__kind { background:#2d2740 !important; color:#b9a6f2 !important; border-color:#3a3b41 !important; }
+html.trae-dark .trae-event-card__status { background:#1a3a2a !important; color:#7ddba7 !important; border-color:#2c3d32 !important; }
+/* 近期日程/往期活动 内部深字（日期块/标题/日期段） */
+html.trae-dark .trae-events-schedule h3,
+html.trae-dark .trae-events-archives h3 { color:#e8e8e6 !important; }
+html.trae-dark .trae-events-schedule p,
+html.trae-dark .trae-events-archives p { color:#9b9ca3 !important; }
+html.trae-dark .trae-events-schedule span:not([class]),
+html.trae-dark .trae-events-archives span:not([class]) { color:#e8e8e6 !important; }
+/* 页头"更多"下拉菜单（深字难辨/白底刺眼） */
+html.trae-dark .custom-header-dropdown { background:#1f2023 !important; }
+html.trae-dark .custom-header-link-title { color:#e8e8e6 !important; }
+
+/* —— 七期：SVG 图标跟随主题色（图标没变色，全站审计逐条） —— */
+/* 帧内分类头"收起侧栏"开关（深色汉堡压黑底） */
+html.trae-dark .trae-tips-sidebar-toggle { color:#e8e8e6 !important; }
+/* 活动页往期活动箭头 */
+html.trae-dark .trae-events-archive__arrow { color:#e8e8e6 !important; }
+/* 帖子操作区图标（点赞/分享/举报，主题硬编码 #4a4b52） */
+html.trae-dark .topic-post .actions button.btn svg,
+html.trae-dark .discourse-reactions-reaction-button svg { color:#9b9ca3 !important; }
+
+/* —— 八期：悬停态白底压制（主题 hover 硬编码 #f7f7f7，浅字压白底不可读） —— */
+html.trae-dark .discussion-entry:hover,
+html.trae-dark a.trae-home-topic:hover,
+html.trae-dark a.trae-home-rank-row:hover,
+html.trae-dark a.v2-rank-row:hover,
+html.trae-dark .trae-events-archive:hover { background:#26272b !important; }
+/* 课程卡主链接深字（静态+hover 均低对比） */
+html.trae-dark .trae-course-card__main { color:#e8e8e6 !important; }
+html.trae-dark .trae-course-card__metadata,
+html.trae-dark .trae-course-card__stats { color:#9b9ca3 !important; }
+/* 讨论条目右侧箭头图标 / 课程卡图标按钮（深色图标压暗底） */
+html.trae-dark .discussion-entry svg { color:#9b9ca3 !important; }
+html.trae-dark .trae-course-card button,
+html.trae-dark .trae-course-card svg { color:#e8e8e6 !important; }
 `;
 
   /* ---------------- 情绪标记 + 今日情绪面板（实验） ----------------
@@ -1118,7 +1451,8 @@ html.trae-dark .search-container .warning{ color:#f08a70; }
     // 面板自己的列表页判定：不复用 LIST_URL_PATTERN（它有 '/top'⊂'/topic' 误匹配，且漏 '/' 与 '/categories'）
     function isListPage() {
       const p = location.pathname;
-      return p === '/' || /^\/(latest|new|unread|categories|c\/|tag\/|tags\/)/.test(p) || /^\/top($|[/?])/.test(p);
+      // custom=新版分区落地页（trae-section-page，卡片布局但按列表页口径挂面板）
+      return p === '/' || /^\/(latest|new|unread|categories|custom|c\/|tag\/|tags\/)/.test(p) || /^\/top($|[/?])/.test(p);
     }
     const PANEL_KEY = 'tfeEmotionDailyV2'; // V2：全量翻页口径，避免读到 V1（仅 30 帖）的旧缓存
     const PANEL_TTL = 30 * 60 * 1000;
@@ -1241,6 +1575,7 @@ html.trae-dark .search-container .warning{ color:#f08a70; }
       else bootPanel(false);
     }
     function bootPanel(force) {
+      if (IN_FRAME) return; // 面板只归顶层（帧内挂会重复 UI 且重复翻页请求）
       if (off()) return; // 关闭时连面板的翻页请求也不发
       if (!isListPage()) return;
       const cached = force ? null : loadCached();
@@ -1262,6 +1597,7 @@ html.trae-dark .search-container .warning{ color:#f08a70; }
     // 自愈：路由/DOM 变化后由 enhanceVisibleRows 调用（复用同一 MutationObserver，零新增监听）
     // 列表页且开关开 → 确保面板存在（幂等，有缓存不发请求）；离开列表页或关闭 → 移除
     function ensurePanel() {
+      if (IN_FRAME) return;
       const p = panelEl();
       if (!isListPage() || off()) { if (p) p.remove(); return; }
       if (!p) bootPanel(false);
@@ -1274,11 +1610,14 @@ html.trae-dark .search-container .warning{ color:#f08a70; }
 
   function init() {
     if (document.body && document.body.classList.contains('crawler')) return;
+    watchDarkWipe();        // document-start 时 documentElement 未就绪则此时补挂
+    enforcePersistedDark(); // Ember 启动早于首个定时 tick 时兜底
     parsePreloaded();
     injectHeaderButtons();
     setInterval(() => {
       injectHeaderButtons();
       injectBackToTop();
+      syncIframeDark();
     }, 1500);
     initHeatSort();
     enhanceVisibleRows();

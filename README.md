@@ -7,7 +7,7 @@
 为 [TRAE 官方中文社区](https://forum.trae.cn/) 打造的油猴脚本，让逛论坛更舒服一点。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.6.10--exp-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.5--exp-blue.svg)](CHANGELOG.md)
 [![Discourse](https://img.shields.io/badge/Discourse-2026.x-green.svg)](https://forum.trae.cn/)
 
 [**立即安装**](#-安装) · [功能一览](#-功能一览) · [更新日志](CHANGELOG.md) · [反馈问题](../../issues) · [论坛讨论帖](https://forum.trae.cn/t/topic/177516)
@@ -94,6 +94,9 @@ Tampermonkey 面板 →「添加新脚本」→ 粘贴 [`trae-forum-enhancer.use
 - **零侵入**：钩子均包裹容错；情绪模块复用同一 MutationObserver（120ms 防抖），不另开观察者
 - **面板韧性**：列表页判定独立于热度排序的 URL 白名单（修正 `/top`⊂`/topic` 误匹配）；路由变化自动重挂/移除；失败可重试
 - **夜间修复为纯 CSS**：零运行时开销
+- **分区页 iframe 增强**（2026-12 换新）：脚本进同源 iframe 运行（`IN_FRAME` 守卫页面级挂件归顶层），列表增强在帧内照常生效
+- **暗黑自愈**：Ember 启动重写 `<html>` class 时即时补挂 `trae-dark`，持久化暗黑不再失效
+- **document-start 容错**：head 未就绪时样式注入自动延迟挂载，不再中断脚本
 
 ## 🗺️ 版本历史（关键节点）
 
@@ -101,16 +104,9 @@ Tampermonkey 面板 →「添加新脚本」→ 粘贴 [`trae-forum-enhancer.use
 | --- | --- |
 | 0.4.0 及之前 | 暗黑模式、温度计、热度排序、回顶等基础功能 |
 | 0.6.0-exp | 引入情绪标记（结构+句式规则，五件套表情）与今日情绪面板 |
-| 0.6.1-exp | 面板改全量翻页统计（修"只统计 30 帖"口径问题） |
-| 0.6.2-exp | 正面召回调参（弱信号叠加）+ 福利分享窄规则 |
-| 0.6.3-exp | 头部 😄 总开关（含旧键迁移、关闭态 0 请求） |
-| 0.6.4-exp | 面板统计按 topic id 去重（防翻页位移） |
-| 0.6.5-exp | 夜间对比度修复第一批（chat 用户名/回应计数/上次访问） |
-| 0.6.6-exp | 夜间修复第二批（个人主页标签/帖子操作区/代码高亮） |
-| 0.6.7-exp | 面板自愈（修裸首页与分类页不挂载；帖子页不再误挂） |
-| 0.6.8-exp | （未发布）情绪判定分层：叙述/复盘口吻不再判"哀"；因混入孤立字面量 `32` 致脚本整体不执行，已撤回 |
 | 0.6.9-exp | 修复 0.6.8 的致命错误（恢复列表识别、面板与标记），情绪分层随本版生效 |
 | 0.6.10-exp | 当日全量人工审核：修玩梗语境误判"怒"（`离谱`）与点赞数误判"喜"（裸词 `赞`） |
+| 0.7.5-exp | **2026-12 官网换新全面适配**：分区页 iframe 增强、暗黑自愈、回顶帧感知、热度排序挂载点兜底、低对比度/图标/悬停态逐条修复（详见 [CHANGELOG](CHANGELOG.md)） |
 
 ## 🧪 开发与测试
 
@@ -136,7 +132,7 @@ A：正文图片会自动降亮（`brightness(0.85)`），悬停还原原色；�
 A：数据来自列表接口，网络波动时可能延迟 1-2 秒；刷新即可。
 
 **Q：论坛官方改版后脚本会失效吗？**
-A：脚本只依赖 Discourse 标准结构（2026.x），兼容性较好。若失效请提 [Bug 反馈](../../issues/new?template=bug_report.yml)。
+A：0.7.5-exp 已完整适配 2026-12 的社区焕新（含分区页 iframe 结构与自定义首页）。今后若再改版导致失效，请提 [Bug 反馈](../../issues/new?template=bug_report.yml)。
 
 ## 📄 许可
 
