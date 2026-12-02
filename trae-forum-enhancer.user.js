@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TRAE 论坛增强助手
 // @namespace    https://github.com/Wayhhow
-// @version      0.6.10-exp
+// @version      0.7.0-exp
 // @description  一键暗黑模式 + 图片亮度自动调节 + 列表页数据增强 + 帖子温度计 + 随机漫游 + 一键回到顶部 + 【实验】情绪标记（😄😠😢😅🆘）与今日情绪面板 | © 2026 Wayhhow · MIT License
 // @author       Wayhhow
 // @homepage     https://github.com/Wayhhow
@@ -453,14 +453,37 @@
     return btn;
   }
 
+  // 新版官网登录态才渲染"新建话题"按钮，且类名可能随主题变化；
+  // 按 旧主题类 → Discourse 标准类 → 列表控制区文本 兜底查找（决策 A′：挂其左侧）。
+  function findCreateTopicAnchor() {
+    const selectors = [
+      '.topic-create-button__combo', // 旧主题
+      '.topic-create-button',
+      '#create-topic',
+      'a[href="/new-topic"]',
+    ];
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el) return el;
+    }
+    const row = document.querySelector('.list-controls, .navigation-controls');
+    if (row) {
+      const btn = Array.from(row.querySelectorAll('a, button')).find((e) =>
+        /^(新建话题|新话题|发帖|创建话题)$/.test(e.textContent.trim())
+      );
+      if (btn) return btn;
+    }
+    return null;
+  }
+
   function injectHeatSortToolbar() {
     if (!matchesList(location.href)) return;
-    const createCombo = document.querySelector('.topic-create-button__combo');
-    if (!createCombo) return;
-    if (createCombo.previousElementSibling?.classList?.contains('trae-ext-heat-btn')) return;
+    if (document.querySelector('.trae-ext-heat-btn')) return; // 已注入，防重复
+    const anchor = findCreateTopicAnchor();
+    if (!anchor || !anchor.parentElement) return; // 无挂载点：只保留表头列入口
 
     const btn = buildHeatToolbarButton();
-    createCombo.parentElement.insertBefore(btn, createCombo);
+    anchor.parentElement.insertBefore(btn, anchor);
   }
 
   function updateHeatSortUI() {
@@ -672,7 +695,20 @@
       '#trae-ext-emotion-panel .eep-scope{font-size:11.5px;color:var(--primary-medium,#666);margin-bottom:6px;}' +
       '@media (max-width:700px){#trae-ext-emotion-panel{left:8px;bottom:16px;max-width:92vw;}#trae-ext-emotion-panel .eep-body{max-height:40vh;}}' +
       DARK_OVERRIDES;
-    (document.head || document.documentElement).appendChild(style);
+    // document-start 极早时机下 head 与 documentElement 可能均未创建；
+    // 此处抛错会中断整个 IIFE（init 不注册），必须容错并就绪后自动挂载。
+    const attach = () => {
+      const parent = document.head || document.documentElement;
+      if (!parent) return false;
+      parent.appendChild(style);
+      return true;
+    };
+    if (!attach()) {
+      const obs = new MutationObserver(() => {
+        if (attach()) obs.disconnect();
+      });
+      obs.observe(document, { childList: true });
+    }
   }
 
   const DARK_OVERRIDES = `
@@ -1118,7 +1154,8 @@ html.trae-dark .search-container .warning{ color:#f08a70; }
     // 面板自己的列表页判定：不复用 LIST_URL_PATTERN（它有 '/top'⊂'/topic' 误匹配，且漏 '/' 与 '/categories'）
     function isListPage() {
       const p = location.pathname;
-      return p === '/' || /^\/(latest|new|unread|categories|c\/|tag\/|tags\/)/.test(p) || /^\/top($|[/?])/.test(p);
+      // custom=新版分区落地页（trae-section-page，卡片布局但按列表页口径挂面板）
+      return p === '/' || /^\/(latest|new|unread|categories|custom|c\/|tag\/|tags\/)/.test(p) || /^\/top($|[/?])/.test(p);
     }
     const PANEL_KEY = 'tfeEmotionDailyV2'; // V2：全量翻页口径，避免读到 V1（仅 30 帖）的旧缓存
     const PANEL_TTL = 30 * 60 * 1000;
