@@ -617,6 +617,33 @@
       /* 隐私模式下忽略存储失败 */
     }
     updateToggleButton();
+    syncIframeDark();
+  }
+
+  /* 暗黑同步进同源 iframe：/custom 分区页内容嵌在 iframe.trae-tips-embed 里，
+     @noframes 使脚本不进帧、html.trae-dark 也作用不到帧内文档 → 就地同步类与样式。 */
+  const frameSynced = new WeakSet();
+  function syncIframeDark() {
+    const src = document.getElementById('trae-ext-style');
+    document.querySelectorAll('iframe').forEach((fr) => {
+      try {
+        const doc = fr.contentDocument;
+        if (!doc || !doc.documentElement) return;
+        doc.documentElement.classList.toggle('trae-dark', isDark());
+        if (src && !doc.getElementById('trae-ext-style')) {
+          const st = doc.createElement('style');
+          st.id = 'trae-ext-style';
+          st.textContent = src.textContent;
+          (doc.head || doc.documentElement).appendChild(st);
+        }
+        if (!frameSynced.has(fr)) {
+          frameSynced.add(fr);
+          fr.addEventListener('load', () => syncIframeDark());
+        }
+      } catch (err) {
+        /* 跨域帧忽略 */
+      }
+    });
   }
 
   function updateToggleButton() {
@@ -1003,6 +1030,38 @@ html.trae-dark .v2-discussion-art { background:#2a2438 !important; }
 html.trae-dark header.d-header a:not([aria-current="page"]),
 html.trae-dark header.d-header button,
 html.trae-dark .trae-ext-btn { color:#e8e8e6 !important; }
+
+/* —— 四期：灰字可辨识 + 细白线压暗（实测残留逐条） —— */
+/* 灰/黑字在暗底难辨：欢迎语、卡片 CTA 文字、课程元信息 */
+html.trae-dark .v2-welcome-heading p,
+html.trae-dark .v2-welcome p { color:#9b9ca3 !important; }
+html.trae-dark .trae-community-activity-card__actions a,
+html.trae-dark .trae-course-card__start,
+html.trae-dark .ranking-more { color:#e8e8e6 !important; }
+html.trae-dark .trae-course-card__duration,
+html.trae-dark .trae-course-card__views,
+html.trae-dark .trae-course-card__series { color:#9b9ca3 !important; }
+/* 点数排行榜浅绿标题块：浅字压浅底不可读 → 底压暗保浅字 */
+html.trae-dark .trae-home-ranking__head,
+html.trae-dark .v2-rank-heading { background:#1a3a2a !important; }
+/* 页头底部 1px 白阴影线 */
+html.trae-dark header.d-header,
+html.trae-dark .d-header { box-shadow:0 1px 0 0 #2c2d32 !important; }
+/* 搜索框白边（含 input 2px 白边） */
+html.trae-dark .trae-nav-search { border-color:#3a3b41 !important; }
+html.trae-dark .trae-nav-search input { border-color:#3a3b41 !important; }
+/* 标签胶囊浅色描边（kind/status/category/difficulty） */
+html.trae-dark .trae-community-activity-card__kind,
+html.trae-dark .trae-community-activity-card__status,
+html.trae-dark .trae-course-card__category,
+html.trae-dark .trae-course-card__difficulty { border-color:#3a3b41 !important; }
+/* 普通按钮白描边（上一页/下一页等 btn-default） */
+html.trae-dark .btn-default,
+html.trae-dark .btn.btn-default { border-color:#4a4b52 !important; }
+/* 帖子页时间轴浅绿线 */
+html.trae-dark .timeline-scrollarea { border-color:#2c3d32 !important; }
+/* 侧栏切换按钮白边 */
+html.trae-dark .btn-sidebar-toggle { border-color:#3a3b41 !important; }
 `;
 
   /* ---------------- 情绪标记 + 今日情绪面板（实验） ----------------
@@ -1442,6 +1501,7 @@ html.trae-dark .trae-ext-btn { color:#e8e8e6 !important; }
     setInterval(() => {
       injectHeaderButtons();
       injectBackToTop();
+      syncIframeDark();
     }, 1500);
     initHeatSort();
     enhanceVisibleRows();
